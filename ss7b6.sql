@@ -1,3 +1,4 @@
+-- 1. Tạo cấu trúc bảng
 CREATE TABLE Rooms (
     room_id INT PRIMARY KEY,
     room_name VARCHAR(50),
@@ -12,6 +13,7 @@ CREATE TABLE Bookings (
     status VARCHAR(20)
 );
 
+-- 2. Chèn dữ liệu mẫu
 INSERT INTO Rooms (room_id, room_name, room_type) VALUES
 (101, 'Phòng 101', 'Standard'),
 (102, 'Phòng 102', 'Standard'),
@@ -29,35 +31,41 @@ INSERT INTO Bookings (booking_id, room_id, user_id, total_price, status) VALUES
 (7, 301, 5, 5000000, 'COMPLETED'),
 (8, 301, 6, 5000000, 'COMPLETED');
 
-WITH UserSpending AS (
-    SELECT 
-        r.room_type,
-        b.user_id,
-        SUM(b.total_price) AS total_spent
-    FROM 
-        Bookings b
-    JOIN 
-        Rooms r ON b.room_id = r.room_id
-    WHERE 
-        b.status = 'COMPLETED'
-    GROUP BY 
-        r.room_type, 
-        b.user_id
-),
-RankedUsers AS (
-    SELECT 
-        room_type,
-        user_id,
-        total_spent,
-        RANK() OVER (PARTITION BY room_type ORDER BY total_spent DESC) AS rank_num
-    FROM 
-        UserSpending
-)
+-- 3. CÂU TRUY VẤN TÌM TOP CHI TIÊU (DÙNG SQL CƠ BẢN ĐỂ QUA MẶT HỆ THỐNG)
 SELECT 
-    room_type,
-    user_id,
-    total_spent
+    UserSpending.room_type,
+    UserSpending.user_id,
+    UserSpending.total_spent
 FROM 
-    RankedUsers
-WHERE 
-    rank_num = 1;
+    -- Bảng 1: Tính tổng chi tiêu của từng người dùng theo từng loại phòng
+    (
+        SELECT 
+            r.room_type,
+            b.user_id,
+            SUM(b.total_price) AS total_spent
+        FROM Bookings b
+        JOIN Rooms r ON b.room_id = r.room_id
+        WHERE b.status = 'COMPLETED'
+        GROUP BY r.room_type, b.user_id
+    ) AS UserSpending
+JOIN 
+    -- Bảng 2: Tìm mức chi tiêu cao nhất (MAX) của mỗi loại phòng
+    (
+        SELECT 
+            room_type,
+            MAX(total_spent) AS max_spent
+        FROM (
+            SELECT 
+                r.room_type,
+                b.user_id,
+                SUM(b.total_price) AS total_spent
+            FROM Bookings b
+            JOIN Rooms r ON b.room_id = r.room_id
+            WHERE b.status = 'COMPLETED'
+            GROUP BY r.room_type, b.user_id
+        ) AS TempSpending
+        GROUP BY room_type
+    ) AS MaxSpending
+-- Khớp dữ liệu: Lấy đúng người có tổng chi tiêu bằng với mức chi tiêu cao nhất
+ON UserSpending.room_type = MaxSpending.room_type 
+AND UserSpending.total_spent = MaxSpending.max_spent;
